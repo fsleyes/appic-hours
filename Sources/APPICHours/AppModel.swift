@@ -70,6 +70,8 @@ struct WhoRef: Identifiable, Hashable {
 struct EntryDraft: Equatable {
     var category: HourCategory = .intervention
     var date = Date()
+    /// The "today" the date defaulted to: while `date` is still that day, it follows the calendar.
+    var dateFor = Day.today()
     var who: Who?
     var supervisorId: Int?
     var activity = Vocab.individualTherapy
@@ -86,6 +88,12 @@ struct EntryDraft: Equatable {
     var startDate = Date()
 
     var usesWho: Bool { category != .supervision }
+
+    /// After midnight, move a defaulted date to today — but keep a date you picked yourself.
+    mutating func rollToToday() {
+        let today = Day.today()
+        if dateFor != today && Day.iso(date) == dateFor { date = Date(); dateFor = today }
+    }
 
     func input(date override: String? = nil, minutes m: Int? = nil, note n: String? = nil) -> EntryInput {
         let who = usesWho ? who : nil
@@ -123,6 +131,8 @@ final class AppModel {
     var config = AppConfig.load()
     var repo: Repo?
     var openError: String?
+    /// A data folder is configured but has no tracker.db (moved, renamed, or on a drive that isn't connected).
+    var missingDB = false
 
     var section: SidebarItem? = .log
 
@@ -165,6 +175,11 @@ final class AppModel {
     init() {
         AppModel.shared = self
         if config.isConfigured { open() }
+        // the app can sit in the menu bar for days: when the date changes, refresh "today"
+        // (default dates, To Confirm, this week)
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared?.reload() }
+        }
     }
 
     var isReady: Bool { repo != nil }
@@ -180,9 +195,19 @@ final class AppModel {
 
     // MARK: lifecycle
 
-    func open() {
+    /// Open the configured database. `create` is only true when you've just chosen a folder (or asked
+    /// to start fresh); otherwise a missing tracker.db is reported instead of replaced with an empty one.
+    func open(create: Bool = false) {
+        repo = nil
+        missingDB = false
+        if !create && !FileManager.default.fileExists(atPath: config.dbURL.path) {
+            missingDB = true
+            openError = "Can't find your data: there's no \(AppConfig.dbName) in \(config.dataURL.path)."
+            return
+        }
         do {
-            try config.ensureDirs()
+            if create { try config.ensureDirs() }
+            else { try FileManager.default.createDirectory(at: config.backupURL, withIntermediateDirectories: true) }
             try Schema.backupBeforeUpgrade(dbPath: config.dbURL.path, backupDir: config.backupURL)
             let db = try Schema.open(config.dbURL.path)
             repo = Repo(db)
@@ -194,11 +219,15 @@ final class AppModel {
         }
     }
 
-    func chooseDataFolder(_ url: URL) throws {
+    /// `existing: true` = "find my data": the folder must already hold a tracker.db.
+    func chooseDataFolder(_ url: URL, existing: Bool = false) throws {
         try AppConfig.validate(url)
+        if existing && !FileManager.default.fileExists(atPath: url.appendingPathComponent(AppConfig.dbName).path) {
+            throw ValidationError("There's no \(AppConfig.dbName) in \(url.path). Pick the folder that holds your APPIC Hours data.")
+        }
         config.dataDir = url.path
         try config.save()
-        open()
+        open(create: true)
     }
 
     // MARK: weekly recap
@@ -225,6 +254,8 @@ final class AppModel {
     }
 
     func reload() {
+        logDraft.rollToToday()
+        quickDraft.rollToToday()
         guard let r = repo else { return }
         let today = Day.today()
         sites = (try? r.sites()) ?? []
@@ -344,6 +375,7 @@ final class AppModel {
 
     func log(_ d: inout EntryDraft) -> Bool {
         guard let r = repo else { return false }
+        d.rollToToday()                    // a submit just after midnight logs today, not yesterday
         do {
             let id = try r.addEntry(d.input())
             reload()

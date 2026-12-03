@@ -91,6 +91,8 @@ struct RootView: View {
                     case .setup: SetupView()
                     }
                 }
+            } else if model.missingDB {
+                MissingDataView()
             } else {
                 WelcomeView()
             }
@@ -211,6 +213,65 @@ struct ToastView: View {
             .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .id(t.id)
+        }
+    }
+}
+
+// MARK: - Data folder missing
+
+struct MissingDataView: View {
+    @Environment(AppModel.self) private var model
+    @State private var error: String?
+    @State private var confirmFresh = false
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            Image(systemName: "externaldrive.badge.questionmark").font(.system(size: 56)).foregroundStyle(.orange)
+            VStack(spacing: 8) {
+                Text("Can't find your data").font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("APPIC Hours keeps its data in the folder below, but the database isn't there. If you moved or renamed the folder, or it's on a drive or cloud folder that isn't available right now, reconnect it and click Try Again, or use Find My Data to point to its new location.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(width: 540)
+            }
+            HStack {
+                Image(systemName: "folder.fill").foregroundStyle(.orange)
+                Text(model.config.dataURL.path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10).frame(width: 540)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+            if let error { Text(error).font(.caption).foregroundStyle(.red).frame(width: 540) }
+            HStack(spacing: 10) {
+                Button("Try Again") { model.open(); error = model.isReady ? nil : model.openError }
+                    .controlSize(.large)
+                Button("Find My Data…", action: locate)
+                    .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+            }
+            Button("Start with an empty tracker instead…") { confirmFresh = true }.buttonStyle(.link)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .confirmationDialog("Start with an empty tracker?", isPresented: $confirmFresh) {
+            Button("Start Empty", role: .destructive) { model.open(create: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This creates a new, empty database in \(model.config.dataURL.path). Only do this if you've never used APPIC Hours with this folder — your old sessions won't be in it.\n\nIf your data is in another folder or on a drive that isn't connected, use Find My Data instead.")
+        }
+    }
+
+    private func locate() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.prompt = "Use This Folder"
+        p.message = "Find the folder that holds your APPIC Hours data (tracker.db)"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do {
+            try model.chooseDataFolder(u, existing: true)
+            error = model.isReady ? nil : model.openError
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

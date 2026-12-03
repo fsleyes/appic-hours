@@ -198,7 +198,10 @@ test("close client ends slots and hides") {
     let c = try r.client(w.a)!
     expect(c.closedOn == "2026-09-10" && (c.closureNote ?? "").hasPrefix("Terminated"))
     expect(!(try r.clients(openOnly: true)).contains { $0.id == w.a })
-    expect(try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-30").isEmpty)
+    // the slot ends at closure, but the unconfirmed Monday before it is still there to reconcile
+    let left = try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-30").map(\.date)
+    expect(left == ["2026-09-07"], "\(left)")
+    expectThrows({ try r.setSlotActive(id: sid, true) }, "a closed case's slot can't be resumed")
     try r.reopenClient(id: w.a)
     expect(try r.client(w.a)?.closedOn == nil)
     expect(try r.slots().first?.id == sid)
@@ -784,6 +787,62 @@ test("review fixes") {
     expect(!cs.contains { $0.id == w.b })                               // first seen after the cutoff
     try r.addSemesters(SemesterPreset.temple.semesters)
     expect(try r.semesters(asOf: "2026-09-30").reduce(0) { $0 + $1.sessions } == 1)
+}
+
+test("recurring supervision slots with one supervisor stay separate") {
+    // individual (30 min) and group (60 min) supervision with the same supervisor, same Wednesday
+    let w = try makeWorld(), r = w.repo
+    let ind = try r.addSlot(weekday: 2, siteId: w.dSite, activity: "Individual Supervision", minutes: 30,
+                            category: .supervision, supervisorId: w.sup, startDate: "2026-09-01")
+    let grp = try r.addSlot(weekday: 2, siteId: w.dSite, activity: "Group Supervision", minutes: 60,
+                            category: .supervision, supervisorId: w.sup, startDate: "2026-09-01")
+    expect(try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-07").count == 2)
+    try r.confirmSlot(id: ind, date: "2026-09-02")
+    var occ = try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-07")
+    expect(occ.count == 1 && occ.first?.slot.id == grp, "confirming one slot must not hide the other")
+    try r.confirmSlot(id: grp, date: "2026-09-02")
+    expect(try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-07").isEmpty)
+    expect(try AAPI.build(r, asOf: "2026-12-01").totals["supervision"] == 1.5)
+    // a hand-logged group supervision covers only the group slot
+    try r.addEntry(E("2026-09-09", w.dSite, .supervision, "Group Supervision", 60, sup: w.sup))
+    occ = try r.pendingSlotOccurrences(from: "2026-09-08", to: "2026-09-14")
+    expect(occ.count == 1 && occ.first?.slot.id == ind)
+}
+
+test("one hand-logged session covers one occurrence") {
+    let w = try makeWorld(), r = w.repo
+    _ = try r.addSlot(weekday: 2, siteId: w.dSite, activity: "Individual Therapy", minutes: 50, clientId: w.a, startDate: "2026-09-01")
+    _ = try r.addSlot(weekday: 2, siteId: w.dSite, activity: "Individual Therapy", minutes: 50,
+                      modality: "Telehealth (video)", clientId: w.a, startDate: "2026-09-01")
+    try r.addEntry(E("2026-09-02", w.dSite, .intervention, "Individual Therapy", 50, client: w.a))
+    expect(try r.pendingSlotOccurrences(from: "2026-09-01", to: "2026-09-07").count == 1)
+}
+
+test("pause keeps past occurrences and resume skips the paused weeks") {
+    let w = try makeWorld(), r = w.repo
+    let sid = try r.addSlot(weekday: 0, siteId: w.dSite, activity: "Individual Therapy", minutes: 60,
+                            clientId: w.b, startDate: "2026-09-01")
+    try r.setSlotActive(id: sid, false, endDate: "2026-09-10")
+    func dates(_ a: String, _ b: String) throws -> [String] { try r.pendingSlotOccurrences(from: a, to: b).map(\.date) }
+    expect(try dates("2026-09-01", "2026-11-30") == ["2026-09-07"], "paused: the Monday before the pause is still pending")
+    try r.setSlotActive(id: sid, true)
+    let sl = try r.slots().first { $0.id == sid }!
+    expect(sl.active && sl.endDate == nil)
+    expect(try dates("2026-09-01", "2026-11-30") == ["2026-09-07"], "paused weeks are skipped, not dumped into To Confirm")
+    let today = Day.today()
+    let next = Day.add(today, days: (0 - Day.weekday(today) + 7) % 7)
+    expect(try dates(today, Day.add(today, days: 7)).contains(next), "it carries on from today")
+}
+
+test("opening never creates the export folder") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-\(UUID().uuidString)")
+    let cfg = AppConfig(dataDir: dir.appendingPathComponent("data").path,
+                        exportDir: dir.appendingPathComponent("nowhere/exports").path)
+    try cfg.ensureDirs()
+    var isDir: ObjCBool = false
+    expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("data/backups").path, isDirectory: &isDir) && isDir.boolValue)
+    expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("nowhere").path), "the export folder is made at export time")
+    try? FileManager.default.removeItem(at: dir)
 }
 
 print(failures == 0 ? "✓ all \(passes) checks passed" : "✗ \(failures) failed, \(passes) passed")

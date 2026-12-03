@@ -670,9 +670,38 @@ public final class Repo {
                            clientId, groupId, supervisorId, start, try Self.isoOrNil(endDate)])
     }
 
+    /// Pause or resume a recurring session. Pausing records the date (so occurrences before it stay
+    /// in To Confirm); resuming skips the dates it was paused for, so they don't all come back at once.
     public func setSlotActive(id: Int, _ active: Bool, endDate: String? = nil) throws {
-        try db.run("UPDATE slot SET active=?, end_date=COALESCE(?, end_date) WHERE id=?",
-                   [active, try Self.isoOrNil(endDate), id])
+        guard let r = try db.one("SELECT * FROM slot WHERE id=?", [id]) else {
+            throw ValidationError("Recurring session not found.")
+        }
+        let sl = Slot(r)
+        let today = Day.today()
+        if !active {
+            try db.run("UPDATE slot SET active=0, end_date=? WHERE id=?", [try Self.isoOrNil(endDate) ?? today, id])
+            return
+        }
+        if try slotCaseClosed(sl) {
+            throw ValidationError("This case is closed. Reopen it to resume its recurring sessions.")
+        }
+        try db.transaction {
+            if let end = sl.endDate {
+                let first = Day.add(end, days: 1)
+                var d = Day.add(first, days: (sl.weekday - Day.weekday(first) + 7) % 7)
+                while d < today {
+                    try db.run("INSERT OR IGNORE INTO slot_skip(slot_id,date) VALUES(?,?)", [id, d])
+                    d = Day.add(d, days: 7)
+                }
+            }
+            try db.run("UPDATE slot SET active=1, end_date=NULL WHERE id=?", [id])
+        }
+    }
+
+    private func slotCaseClosed(_ sl: Slot) throws -> Bool {
+        if let c = sl.clientId { return try db.one("SELECT 1 FROM client WHERE id=? AND closed_on IS NOT NULL", [c]) != nil }
+        if let g = sl.groupId { return try db.one("SELECT 1 FROM client_group WHERE id=? AND closed_on IS NOT NULL", [g]) != nil }
+        return false
     }
 
     public func deleteSlot(id: Int) throws { try db.run("DELETE FROM slot WHERE id=?", [id]) }
@@ -687,16 +716,19 @@ public final class Repo {
             .map(Slot.init)
     }
 
-    /// Occurrences of active slots in [start, end] not yet logged or skipped.
+    /// Occurrences in [start, end] not yet logged or skipped. A paused or ended slot still lists its
+    /// occurrences up to its end date, so closing a case doesn't hide sessions you haven't confirmed.
     public func pendingSlotOccurrences(from start: String, to end: String) throws -> [SlotOccurrence] {
         var out: [SlotOccurrence] = []
-        for sl in try slots(activeOnly: true) {
+        var used = Set<Int>()        // each hand-logged session covers one occurrence at most
+        for sl in try slots(activeOnly: false) {
+            if !sl.active && sl.endDate == nil { continue }   // paused before end dates were recorded
             let sStart = max(start, sl.startDate)
             let sEnd = sl.endDate.map { min(end, $0) } ?? end
             var d = Day.add(sStart, days: (sl.weekday - Day.weekday(sStart) + 7) % 7)
             while d <= sEnd {
                 let logged = try db.one("SELECT 1 FROM entry WHERE slot_id=? AND date=?", [sl.id, d]) != nil
-                    || (try loggedByHand(sl, on: d))
+                    || (try loggedByHand(sl, on: d, used: &used))
                 let skipped = try db.one("SELECT 1 FROM slot_skip WHERE slot_id=? AND date=?", [sl.id, d]) != nil
                 if !logged && !skipped { out.append(SlotOccurrence(slot: sl, date: d)) }
                 d = Day.add(d, days: 7)
@@ -705,13 +737,23 @@ public final class Repo {
         return out.sorted { ($0.date, $0.slot.time ?? "") < ($1.date, $1.slot.time ?? "") }
     }
 
-    /// A session logged by hand on the slot's date for the same client / group / supervisor (and type)
-    /// covers that occurrence, so it isn't offered for confirmation (and counted) a second time.
-    private func loggedByHand(_ sl: Slot, on date: String) throws -> Bool {
-        var q = "SELECT 1 FROM entry WHERE date=? AND category=? AND client_id IS ? AND group_id IS ? AND supervisor_id IS ?"
+    /// A session logged by hand (not through another recurring slot) on the slot's date for the same
+    /// client / group / supervisor and type covers that occurrence, so it isn't counted twice. Supervision
+    /// must also match the activity (individual vs. group supervision with one supervisor are separate),
+    /// and each hand-logged session covers only one occurrence.
+    private func loggedByHand(_ sl: Slot, on date: String, used: inout Set<Int>) throws -> Bool {
+        var q = """
+            SELECT id FROM entry WHERE date=? AND category=? AND slot_id IS NULL
+            AND client_id IS ? AND group_id IS ? AND supervisor_id IS ?
+            """
         var args: [Any?] = [date, sl.category.rawValue, sl.clientId, sl.groupId, sl.supervisorId]
-        if sl.clientId == nil && sl.groupId == nil && sl.supervisorId == nil { q += " AND activity=?"; args.append(sl.activity) }
-        return try db.one(q, args) != nil
+        if sl.supervisorId != nil || (sl.clientId == nil && sl.groupId == nil) { q += " AND activity=?"; args.append(sl.activity) }
+        q += " ORDER BY (activity=?) DESC, id"
+        args.append(sl.activity)
+        for r in try db.query(q, args) {
+            if let i = r.int("id"), !used.contains(i) { used.insert(i); return true }
+        }
+        return false
     }
 
     @discardableResult

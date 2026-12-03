@@ -54,8 +54,11 @@ public struct AppConfig: Codable, Equatable {
         return dataURL.appendingPathComponent("exports")
     }
 
+    /// Create the data and backup folders. Only for a new database: reopening one never creates
+    /// folders, so a moved or disconnected data folder shows up as missing rather than as a blank
+    /// tracker. The export folder is created when you export, so an unreachable one can't block your data.
     public func ensureDirs() throws {
-        for u in [dataURL, backupURL, exportURL] {
+        for u in [dataURL, backupURL] {
             try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         }
     }

@@ -37,7 +37,12 @@ struct RecurringView: View {
                 TableColumn("Since") { s in Text(Day.medium(s.startDate)).foregroundStyle(.secondary) }.width(min: 90, ideal: 110)
                 TableColumn("Status") { s in
                     if s.active { Pill(text: "Active", color: .green) }
-                    else { Pill(text: s.endDate.map { "Ended \(Day.medium($0))" } ?? "Paused", color: .secondary) }
+                    else {
+                        // a closed case ends its slots; otherwise an inactive slot is paused (since its end date)
+                        let ended = model.client(s.clientId)?.isClosed == true || model.group(s.groupId)?.isClosed == true
+                        Pill(text: ended ? (s.endDate.map { "Ended \(Day.medium($0))" } ?? "Ended")
+                                         : (s.endDate.map { "Paused \(Day.medium($0))" } ?? "Paused"), color: .secondary)
+                    }
                 }
                 .width(min: 80, ideal: 130)
             }
