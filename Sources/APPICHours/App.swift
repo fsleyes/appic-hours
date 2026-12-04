@@ -8,7 +8,7 @@ struct APPICHoursApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("APPIC Hours", id: "main") {
+        Window("Clinical Hours Tracker", id: "main") {
             RootView()
                 .environment(model)
         }
@@ -230,7 +230,7 @@ struct MissingDataView: View {
             Image(systemName: "externaldrive.badge.questionmark").font(.system(size: 56)).foregroundStyle(.orange)
             VStack(spacing: 8) {
                 Text("Can't find your data").font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("APPIC Hours keeps its data in the folder below, but the database isn't there. If you moved or renamed the folder, or it's on a drive or cloud folder that isn't available right now, reconnect it and click Try Again, or use Find My Data to point to its new location.")
+                Text("Clinical Hours Tracker keeps its data in the folder below, but the database isn't there. If you moved or renamed the folder, or it's on a drive or cloud folder that isn't available right now, reconnect it and click Try Again, or use Find My Data to point to its new location.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(width: 540)
             }
             HStack {
@@ -256,7 +256,7 @@ struct MissingDataView: View {
             Button("Start Empty", role: .destructive) { model.open(create: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This creates a new, empty database in \(model.config.dataURL.path). Only do this if you've never used APPIC Hours with this folder — your old sessions won't be in it.\n\nIf your data is in another folder or on a drive that isn't connected, use Find My Data instead.")
+            Text("This creates a new, empty database in \(model.config.dataURL.path). Only do this if you've never used Clinical Hours Tracker with this folder — your old sessions won't be in it.\n\nIf your data is in another folder or on a drive that isn't connected, use Find My Data instead.")
         }
     }
 
@@ -265,7 +265,7 @@ struct MissingDataView: View {
         p.canChooseDirectories = true
         p.canChooseFiles = false
         p.prompt = "Use This Folder"
-        p.message = "Find the folder that holds your APPIC Hours data (tracker.db)"
+        p.message = "Find the folder that holds your Clinical Hours Tracker data (tracker.db)"
         guard p.runModal() == .OK, let u = p.url else { return }
         do {
             try model.chooseDataFolder(u, existing: true)
@@ -288,7 +288,7 @@ struct WelcomeView: View {
             Spacer()
             AppIconView(size: 96)
             VStack(spacing: 8) {
-                Text("Welcome to APPIC Hours").font(.system(size: 30, weight: .bold, design: .rounded))
+                Text("Welcome to Clinical Hours Tracker").font(.system(size: 30, weight: .bold, design: .rounded))
                 Text("Log practicum hours in seconds. Get AAPI-ready totals any time.")
                     .font(.title3).foregroundStyle(.secondary)
             }

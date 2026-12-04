@@ -223,7 +223,7 @@ final class AppModel {
     func chooseDataFolder(_ url: URL, existing: Bool = false) throws {
         try AppConfig.validate(url)
         if existing && !FileManager.default.fileExists(atPath: url.appendingPathComponent(AppConfig.dbName).path) {
-            throw ValidationError("There's no \(AppConfig.dbName) in \(url.path). Pick the folder that holds your APPIC Hours data.")
+            throw ValidationError("There's no \(AppConfig.dbName) in \(url.path). Pick the folder that holds your Clinical Hours Tracker data.")
         }
         config.dataDir = url.path
         try config.save()

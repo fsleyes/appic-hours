@@ -1,4 +1,4 @@
-# APPIC Hours
+# Clinical Hours Tracker
 
 A native macOS app for psychology trainees to log practicum hours session by session and
 get AAPI-ready totals, with a one-click Excel export for the APPIC application.
@@ -22,7 +22,8 @@ SQLite database (`tracker.db`), daily backups (the newest 30) and Excel exports.
 - The app refuses to keep data inside the app or this project folder, so client data can't
   end up in a Git commit by accident. `.gitignore` also blocks database and spreadsheet files.
 - `~/Library/Application Support/APPIC Hours Tracker/config.json` stores only the paths of your
-  data and export folders.
+  data and export folders. (The app was called APPIC Hours before; this folder keeps that name so
+  existing installs still find their data.)
 
 ## Requirements
 
@@ -35,11 +36,11 @@ SQLite database (`tracker.db`), daily backups (the newest 30) and Excel exports.
 ```bash
 git clone <this repository>
 cd appic-hours
-./scripts/build_app.sh             # builds "APPIC Hours.app" in this folder
+./scripts/build_app.sh             # builds "Clinical Hours Tracker.app" in this folder
 ./scripts/build_app.sh --install   # …and copies it into /Applications
 ```
 
-Double-click **APPIC Hours.app**, or with `--install`, open it from Applications, Launchpad
+Double-click **Clinical Hours Tracker.app**, or with `--install`, open it from Applications, Launchpad
 or Spotlight. The first launch asks where to keep your data. Re-run the script after pulling
 updates. Your data folder is never touched by a rebuild, and the database upgrades itself
 (with a backup first) when its format changes.
@@ -53,7 +54,7 @@ choose **Open** the first time, because the app isn't notarized.
 ```bash
 mkdir -p /tmp/appic-demo
 swift run SelfTest seed /tmp/appic-demo/tracker.db
-APPIC_TRACKER_DATA=/tmp/appic-demo "./APPIC Hours.app/Contents/MacOS/APPIC Hours"
+APPIC_TRACKER_DATA=/tmp/appic-demo "./Clinical Hours Tracker.app/Contents/MacOS/Clinical Hours Tracker"
 ```
 
 `APPIC_TRACKER_DATA` points the app at another data folder for that launch only. The demo

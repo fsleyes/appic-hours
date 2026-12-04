@@ -18,6 +18,8 @@ public struct AppConfig: Codable, Equatable {
         self.exportDir = exportDir
     }
 
+    /// Names the Application Support folder that holds config.json (the path to the data folder).
+    /// It keeps the app's old name on purpose: changing it would make existing installs forget their data.
     public static let appName = "APPIC Hours Tracker"
     public static let envDataDir = "APPIC_TRACKER_DATA"
     public static let dbName = "tracker.db"

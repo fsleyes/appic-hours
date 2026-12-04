@@ -2,7 +2,7 @@ import Foundation
 
 /// Excel export: every sheet as plain values (no formulas).
 public enum Export {
-    public static func defaultName(asOf: String = Day.today()) -> String { "APPIC Hours \(asOf).xlsx" }
+    public static func defaultName(asOf: String = Day.today()) -> String { "Clinical Hours Tracker \(asOf).xlsx" }
 
     static func table(_ ws: XSheet, _ headers: [String], _ rows: [[XValue]], fixed: [Int: Double] = [:]) {
         for (i, h) in headers.enumerated() { ws.set(1, i + 1, .text(h), .header) }
